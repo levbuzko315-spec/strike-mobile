@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Strike Mobile — FPS</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:Arial,sans-serif;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff;text-shadow:0 2px 4px #000}
+#stats{position:absolute;left:14px;top:12px;font-weight:700;font-size:17px;line-height:1.55;background:#07101899;padding:8px 12px;border:1px solid #ffffff35;border-radius:10px}
+#tip{position:absolute;top:12px;left:50%;transform:translateX(-50%);font-size:12px;background:#07101899;padding:7px 10px;border-radius:8px;white-space:nowrap}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:32px;font-weight:300}
+#controls{position:fixed;inset:0;pointer-events:none}
+#stick{position:absolute;left:22px;bottom:25px;width:132px;height:132px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff55;pointer-events:auto}
+#knob{position:absolute;left:39px;top:39px;width:50px;height:50px;border-radius:50%;background:#ffffff70;border:2px solid #fff}
+.btn{position:absolute;pointer-events:auto;border:1px solid #ffffff90;color:white;background:#142536bb;border-radius:50%;font-weight:bold;text-shadow:0 1px 3px #000;display:grid;place-items:center;user-select:none}
+#fire{right:25px;bottom:38px;width:88px;height:88px;background:#a52a24bb;font-size:15px}
+#jump{right:128px;bottom:32px;width:58px;height:58px;font-size:12px}
+#reload{right:129px;bottom:102px;width:58px;height:58px;font-size:10px}
+#aim{right:28px;bottom:145px;width:58px;height:58px;font-size:11px}
+#start{position:fixed;inset:0;background:linear-gradient(#08131bdc,#101820ee);display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px}
+.panel{max-width:430px;background:#182633;border:1px solid #ffffff35;border-radius:18px;padding:25px;box-shadow:0 15px 50px #0008}
+.panel h1{margin:0 0 8px;font-size:30px;letter-spacing:2px}.panel p{color:#c8d2dc;line-height:1.45}
+.panel button{background:#d54b36;color:white;border:0;border-radius:10px;padding:14px 28px;font-size:18px;font-weight:bold}
+#message{position:absolute;top:25%;left:50%;transform:translateX(-50%);font-weight:bold;font-size:22px}
+@media(min-width:800px){#tip:after{content:" · ПК: WASD, мышь, ЛКМ"}}
+</style></head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div id="stats">ЗДОРОВЬЕ: <span id="hp">100</span><br>AKR: <span id="ammo">30</span>/30<br>УБИЙСТВА: <span id="kills">0</span></div><div id="tip">Левый джойстик — ходьба · справа — обзор</div><div id="cross">+</div><div id="message"></div></div>
+<div id="controls"><div id="stick"><div id="knob"></div></div><div class="btn" id="fire">ОГОНЬ</div><div class="btn" id="jump">ПРЫЖОК</div><div class="btn" id="reload">RELOAD</div><div class="btn" id="aim">ПРИЦЕЛ</div></div>
+<div id="start"><div class="panel"><h1>STRIKE MOBILE</h1><p>Мобильный 3D-шутер в стиле тактических FPS.<br>Уничтожай ботов и не дай им победить.</p><button id="play">ИГРАТЬ</button><p style="font-size:12px">Учебная демоверсия · оригинальные игровые ресурсы</p></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+function resize(){W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const map=[
+"1111111111111111",
+"1000000000000001",
+"1000200002000001",
+"1000200002000001",
+"1000000000000001",
+"1000030000000001",
+"1000030004000001",
+"1000000004000001",
+"1000000000000001",
+"1004000000003001",
+"1004000000003001",
+"1000000000000001",
+"1000200002000001",
+"1000000000000001",
+"1111111111111111"
+];
+const cell=2, mw=map[0].length, mh=map.length;
+let player={x:15,y:15,a:-Math.PI/2,hp:100,ammo:30,kills:0}, bots=[],running=false,fire=false,reload=0,fireCd=0,move={x:0,y:0},lookTouch=null,stickTouch=null,last=0,aim=false;
+function wall(x,y){let gx=Math.floor(x/cell),gy=Math.floor(y/cell);return gx<0||gy<0||gx>=mw||gy>=mh||map[gy][gx]!=='0'}
+function spawnBots(){bots=[];[[7,7],[24,9],[18,23],[7,25],[27,20]].forEach(([x,y])=>bots.push({x,y,hp:100,phase:Math.random()*6,alive:true,cd:Math.random()}))}
+function cast(a){let sin=Math.sin(a),cos=Math.cos(a);for(let d=0.03;d<40;d+=.035){let x=player.x+cos*d,y=player.y+sin*d;if(wall(x,y))return {d,x,y};}return {d:40,x:0,y:0}}
+function render(){
+ctx.fillStyle='#8499a3';ctx.fillRect(0,0,W,H/2);ctx.fillStyle='#424b48';ctx.fillRect(0,H/2,W,H/2);
+let horizon=H/2+(aim?0:8);
+for(let x=0;x<W;x+=2){let a=player.a+(x/W-.5)*(aim?.55:1.05),hit=cast(a),d=hit.d*Math.cos(a-player.a),height=Math.min(H*1.6, H*1.05/(d+.08));let shade=Math.max(35,155-d*5);ctx.fillStyle=`rgb(${shade*.88},${shade*.92},${shade})`;ctx.fillRect(x,horizon-height/2,2,height);ctx.fillStyle=`rgba(0,0,0,${Math.min(.5,d/30)})`;ctx.fillRect(x,horizon+height/2,2,H);}
+ // bot sprites sorted back to front
+let visible=bots.filter(b=>b.alive).map(b=>{let dx=b.x-player.x,dy=b.y-player.y,dist=Math.hypot(dx,dy),ang=Math.atan2(dy,dx)-player.a;while(ang>Math.PI)ang-=2*Math.PI;while(ang< -Math.PI)ang+=2*Math.PI;return {b,dist,ang}}).filter(o=>Math.abs(o.ang)<.75&&o.dist<24).sort((a,b)=>b.dist-a.dist);
+for(const o of visible){let sx=W/2+Math.tan(o.ang)*W*.9,sz=Math.min(H*.7,H/(o.dist*.72)),sy=H/2;let oc=cast(Math.atan2(o.b.y-player.y,o.b.x-player.x));if(oc.d<o.dist-.35)continue;ctx.fillStyle='#161c22';ctx.fillRect(sx-sz*.19,sy-sz*.05,sz*.38,sz*.58);ctx.fillStyle='#a53a2c';ctx.fillRect(sx-sz*.17,sy-sz*.43,sz*.34,sz*.42);ctx.fillStyle='#c58e6b';ctx.beginPath();ctx.arc(sx,sy-sz*.52,sz*.13,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ddd';ctx.fillRect(sx-sz*.16,sy-sz*.48,sz*.32*o.b.hp/100,4);}
+ // gun silhouette
+ctx.fillStyle='#171d22';ctx.fillRect(W*.68,H*.79,W*.22,H*.08);ctx.fillStyle='#39434a';ctx.fillRect(W*.72,H*.76,W*.12,H*.05);ctx.fillStyle='#111';ctx.fillRect(W*.79,H*.85,W*.035,H*.08);
+}
+function shoot(){if(!running||fireCd>0||reload>0)return;if(player.ammo<=0){doReload();return}player.ammo--;fireCd=.16;let target=null,best=.095;for(const b of bots){if(!b.alive)continue;let a=Math.atan2(b.y-player.y,b.x-player.x)-player.a;while(a>Math.PI)a-=2*Math.PI;while(a< -Math.PI)a+=2*Math.PI;if(Math.abs(a)<best){let d=Math.hypot(b.x-player.x,b.y-player.y);if(cast(player.a+a).d>d-.3){target=b;best=Math.abs(a)}}}if(target){target.hp-=34;if(target.hp<=0){target.alive=false;player.kills++;if(bots.every(b=>!b.alive))spawnBots()}}updateHud()}
+function doReload(){if(player.ammo<30&&reload<=0){reload=1.35;document.getElementById('message').textContent='ПЕРЕЗАРЯДКА';}}
+function updateHud(){hp.textContent=player.hp;ammo.textContent=player.ammo;kills.textContent=player.kills}
+function update(dt){if(!running)return;fireCd=Math.max(0,fireCd-dt);if(reload>0){reload-=dt;if(reload<=0){player.ammo=30;document.getElementById('message').textContent='';updateHud()}}
+let forward=move.y,side=move.x,speed=5.1*dt,dx=Math.cos(player.a)*forward-Math.sin(player.a)*side,dy=Math.sin(player.a)*forward+Math.cos(player.a)*side;
+if(!wall(player.x+dx*speed,player.y))player.x+=dx*speed;if(!wall(player.x,player.y+dy*speed))player.y+=dy*speed;
+for(const b of bots){if(!b.alive)continue;b.cd-=dt;let dx=player.x-b.x,dy=player.y-b.y,d=Math.hypot(dx,dy);if(d>4){let vx=dx/d*dt*1.15,vy=dy/d*dt*1.15;if(!wall(b.x+vx,b.y))b.x+=vx;if(!wall(b.x,b.y+vy))b.y+=vy}else if(b.cd<=0){player.hp=Math.max(0,player.hp-6);b.cd=1.05;updateHud();if(player.hp<=0){document.getElementById('message').textContent='ТЫ ПРОИГРАЛ';running=false;setTimeout(()=>document.getElementById('start').style.display='flex',1300)}}}
+if(fire)shoot();}
+function loop(t){let dt=Math.min(.04,(t-last)/1000||0);last=t;update(dt);render();requestAnimationFrame(loop)}
+function start(){document.getElementById('start').style.display='none';player={x:15,y:15,a:-Math.PI/2,hp:100,ammo:30,kills:0};spawnBots();running=true;updateHud()}
+document.getElementById('play').onclick=start;
+const stick=document.getElementById('stick'),knob=document.getElementById('knob');
+function stickSet(e){let r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,len=Math.hypot(dx,dy),k=Math.min(43,len),ang=Math.atan2(dy,dx);knob.style.transform=`translate(${Math.cos(ang)*k}px,${Math.sin(ang)*k}px)`;move={x:Math.cos(ang)*k/43,y:-Math.sin(ang)*k/43}}
+stick.addEventListener('pointerdown',e=>{stickTouch=e.pointerId;stick.setPointerCapture(e.pointerId);stickSet(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickTouch)stickSet(e)});
+function releaseStick(){stickTouch=null;move={x:0,y:0};knob.style.transform=''}
+stick.addEventListener('pointerup',releaseStick);stick.addEventListener('pointercancel',releaseStick);
+canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){lookTouch=e.pointerId;canvas.setPointerCapture(e.pointerId)}else if(e.clientX>W*.35){lookTouch=e.pointerId;canvas.setPointerCapture(e.pointerId)}});
+canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookTouch){player.a+=e.movementX*.004; if(e.pointerType!=='mouse'&&e.movementX===0){} }});
+canvas.addEventListener('pointerup',e=>{if(e.pointerId===lookTouch)lookTouch=null});
+canvas.addEventListener('click',()=>{if(running)shoot()});
+const bind=(id,down,up=()=>{})=>{let el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();down();el.setPointerCapture(e.pointerId)});el.addEventListener('pointerup',e=>{e.preventDefault();up()});el.addEventListener('pointercancel',up)};
+bind('fire',()=>fire=true,()=>fire=false);bind('jump',()=>{});bind('reload',doReload);bind('aim',()=>{aim=true;document.getElementById('cross').style.fontSize='22px'},()=>{aim=false;document.getElementById('cross').style.fontSize='32px'});
+addEventListener('keydown',e=>{if(e.key==='w')move.y=1;if(e.key==='s')move.y=-1;if(e.key==='a')move.x=-1;if(e.key==='d')move.x=1;if(e.key==='r')doReload();if(e.key===' '){}});
+addEventListener('keyup',e=>{if(['w','s'].includes(e.key))move.y=0;if(['a','d'].includes(e.key))move.x=0});
+let mouseDown=false;canvas.addEventListener('mousedown',()=>mouseDown=true);addEventListener('mouseup',()=>mouseDown=false);
+requestAnimationFrame(loop);
+})();
+</script></body></html>
